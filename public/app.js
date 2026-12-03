@@ -72,6 +72,8 @@ function hostOf(url) {
 // download=true -> file diunduh (attachment); false -> inline (preview).
 function dlHref(rawUrl, download) {
   if (!rawUrl) return "#";
+  // URL lokal server sendiri (mis. /api/render) dipakai apa adanya.
+  if (rawUrl.startsWith("/")) return rawUrl + (download ? "&dl=1" : "");
   return "/api/dl?u=" + encodeURIComponent(rawUrl) + (download ? "&dl=1" : "");
 }
 

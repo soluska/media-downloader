@@ -5,7 +5,22 @@
 // Server ini stateless soal riwayat — hanya resolve + health check.
 
 const path = require("path");
+const fs = require("fs");
+const os = require("os");
+const { execFile } = require("child_process");
 const axios = require("axios");
+
+// ffmpeg/ffprobe buat render slideshow carousel (/api/render). Di Render
+// (env node, bukan Docker) binary sistem tidak ada — pakai paket statis;
+// fallback ke binary sistem kalau paket tidak terpasang.
+let FFMPEG_BIN = "ffmpeg";
+let FFPROBE_BIN = "ffprobe";
+try {
+  FFMPEG_BIN = require("ffmpeg-static") || FFMPEG_BIN;
+} catch {}
+try {
+  FFPROBE_BIN = require("ffprobe-static").path || FFPROBE_BIN;
+} catch {}
 
 // sharp (resize gambar ke 480p/720p/1080p) — opsional: kalau gagal
 // di-load (mis. platform tanpa binary prebuilt), server tetap jalan
@@ -75,7 +90,18 @@ app.post("/api/resolve", async (req, res) => {
   const results = await Promise.all(
     urls.map(async (url) => {
       try {
-        return await resolveUrl(url);
+        const r = await resolveUrl(url);
+        // Carousel TikTok: mp4 dari gateway (render snapxcdn) sering gagal
+        // 500 karena CDN TikTok menolak fetch mereka. Arahkan tombol mp4
+        // ke render slideshow server sendiri (/api/render).
+        if (r && r.ok && r.type === "carousel" && Array.isArray(r.downloads)) {
+          for (const d of r.downloads) {
+            if (/^mp4/i.test(d.label || "")) {
+              d.url = "/api/render?u=" + encodeURIComponent(url);
+            }
+          }
+        }
+        return r;
       } catch (e) {
         return { url, ok: false, error: e instanceof Error ? e.message : String(e) };
       }
@@ -86,6 +112,99 @@ app.post("/api/resolve", async (req, res) => {
 });
 
 app.get("/api/health", (req, res) => res.json({ ok: true }));
+
+// GET /api/render?u=<link post carousel>&dl=1 — render slideshow mp4
+// dari gambar carousel + audio postingan memakai ffmpeg server sendiri.
+// Dipakai karena render mp4 gateway (snapxcdn) gagal: CDN TikTok
+// menolak (403) fetch gambar mereka. Gambar diambil lewat jalur
+// fetchUpstreamBuffer yang sama dengan /api/dl (host allowlist tetap).
+function runFfmpeg(args, timeoutMs = 120000) {
+  return new Promise((resolve, reject) => {
+    execFile(FFMPEG_BIN, args, { timeout: timeoutMs }, (err, stdout, stderr) => {
+      if (err) reject(new Error("ffmpeg gagal: " + String(stderr || err.message).slice(-400)));
+      else resolve(stdout);
+    });
+  });
+}
+
+function probeDuration(file) {
+  return new Promise((resolve) => {
+    execFile(
+      FFPROBE_BIN,
+      ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file],
+      { timeout: 30000 },
+      (err, stdout) => resolve(err ? 0 : parseFloat(stdout) || 0)
+    );
+  });
+}
+
+app.get("/api/render", async (req, res) => {
+  const raw = req.query.u;
+  if (typeof raw !== "string" || !raw) {
+    return res.status(400).json({ error: "Parameter u (link post) wajib diisi" });
+  }
+  let dir = null;
+  try {
+    const r = await resolveUrl(raw);
+    if (!r || !r.ok || !Array.isArray(r.downloads)) {
+      return res.status(502).json({ error: "Gagal mengambil data postingan" });
+    }
+    const images = r.downloads.filter((d) => /^gambar/i.test(d.label || ""));
+    const audio = r.downloads.find((d) => /mp3|audio/i.test(d.label || ""));
+    if (!images.length) {
+      return res.status(502).json({ error: "Postingan ini tidak punya gambar carousel" });
+    }
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "md-render-"));
+    const imgFiles = [];
+    for (let i = 0; i < images.length; i++) {
+      const buf = await fetchUpstreamBuffer(images[i].url, new URL(images[i].url));
+      const f = path.join(dir, `img-${String(i).padStart(3, "0")}.jpg`);
+      fs.writeFileSync(f, buf.data);
+      imgFiles.push(f);
+    }
+    let audioFile = null;
+    let audioDur = 0;
+    if (audio) {
+      const buf = await fetchUpstreamBuffer(audio.url, new URL(audio.url));
+      audioFile = path.join(dir, "audio.mp3");
+      fs.writeFileSync(audioFile, buf.data);
+      audioDur = await probeDuration(audioFile);
+    }
+    const per = audioDur > 0 ? Math.max(0.8, audioDur / imgFiles.length) : 3;
+    const listFile = path.join(dir, "list.txt");
+    const lines = [];
+    for (const f of imgFiles) {
+      lines.push(`file '${f}'`);
+      lines.push(`duration ${per.toFixed(3)}`);
+    }
+    lines.push(`file '${imgFiles[imgFiles.length - 1]}'`);
+    fs.writeFileSync(listFile, lines.join("\n"));
+    const outFile = path.join(dir, "out.mp4");
+    const args = [
+      "-y",
+      "-f", "concat", "-safe", "0", "-i", listFile,
+      ...(audioFile ? ["-i", audioFile] : []),
+      "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+      "-r", "30",
+      "-c:v", "libx264", "-preset", "veryfast",
+      ...(audioFile ? ["-c:a", "aac", "-shortest"] : []),
+      "-movflags", "+faststart",
+      outFile,
+    ];
+    await runFfmpeg(args);
+    const data = fs.readFileSync(outFile);
+    res.setHeader("Content-Type", "video/mp4");
+    res.setHeader("Content-Length", data.length);
+    if (req.query.dl === "1") {
+      res.setHeader("Content-Disposition", 'attachment; filename="media-downloader-slideshow.mp4"');
+    }
+    return res.status(200).send(data);
+  } catch (e) {
+    return res.status(502).json({ error: "Render mp4 gagal — coba lagi" });
+  } finally {
+    if (dir) fs.rm(dir, { recursive: true, force: true }, () => {});
+  }
+});
 
 // GET /api/dl?u=<url file>&dl=1 — proxy download.
 // Kenapa perlu: link unduhan dari gateway (snaptik dkk.) memakai token yang
@@ -106,6 +225,7 @@ const DL_HOSTS = [
   "savetik.co",
   "indown.net",
   "snapcdn.app", // indown resolver mengembalikan file di dl.snapcdn.app / i.snapcdn.app
+  "snapxcdn.com", // mp4 hasil render carousel TikTok (convert.snapxcdn.com)
   "snapsave.app",
   "snapinsta.to",
   "fdown.net",
