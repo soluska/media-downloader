@@ -138,6 +138,21 @@ function probeDuration(file) {
   });
 }
 
+function probeImageSize(file) {
+  return new Promise((resolve) => {
+    execFile(
+      FFPROBE_BIN,
+      ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", file],
+      { timeout: 30000 },
+      (err, stdout) => {
+        if (err) return resolve(null);
+        const m = String(stdout).match(/(\d+),(\d+)/);
+        resolve(m ? { width: Number(m[1]), height: Number(m[2]) } : null);
+      }
+    );
+  });
+}
+
 app.get("/api/render", async (req, res) => {
   const raw = req.query.u;
   if (typeof raw !== "string" || !raw) {
@@ -180,14 +195,24 @@ app.get("/api/render", async (req, res) => {
     lines.push(`file '${imgFiles[imgFiles.length - 1]}'`);
     fs.writeFileSync(listFile, lines.join("\n"));
     const outFile = path.join(dir, "out.mp4");
+    // Kanvas mengikuti resolusi asli gambar (jangan diturunkan ke 720p —
+    // hasil mp4 jadi buram). Sisi terpanjang dibatasi 2560, dimensi genap.
+    let W = 1280;
+    let H = 720;
+    const size = await probeImageSize(imgFiles[0]);
+    if (size && size.width > 0 && size.height > 0) {
+      const scale = Math.min(1, 2560 / Math.max(size.width, size.height));
+      W = Math.max(2, Math.round((size.width * scale) / 2) * 2);
+      H = Math.max(2, Math.round((size.height * scale) / 2) * 2);
+    }
     const args = [
       "-y",
       "-f", "concat", "-safe", "0", "-i", listFile,
       ...(audioFile ? ["-i", audioFile] : []),
-      "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+      "-vf", `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`,
       "-r", "30",
-      "-c:v", "libx264", "-preset", "veryfast",
-      ...(audioFile ? ["-c:a", "aac", "-shortest"] : []),
+      "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+      ...(audioFile ? ["-c:a", "aac", "-b:a", "192k", "-shortest"] : []),
       "-movflags", "+faststart",
       outFile,
     ];
