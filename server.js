@@ -196,12 +196,13 @@ app.get("/api/render", async (req, res) => {
     fs.writeFileSync(listFile, lines.join("\n"));
     const outFile = path.join(dir, "out.mp4");
     // Kanvas mengikuti resolusi asli gambar (jangan diturunkan ke 720p —
-    // hasil mp4 jadi buram). Sisi terpanjang dibatasi 2560, dimensi genap.
+    // hasil mp4 jadi buram). Sisi terpanjang dibatasi 1920 supaya render
+    // muat di memori instance kecil, dimensi genap.
     let W = 1280;
     let H = 720;
     const size = await probeImageSize(imgFiles[0]);
     if (size && size.width > 0 && size.height > 0) {
-      const scale = Math.min(1, 2560 / Math.max(size.width, size.height));
+      const scale = Math.min(1, 1920 / Math.max(size.width, size.height));
       W = Math.max(2, Math.round((size.width * scale) / 2) * 2);
       H = Math.max(2, Math.round((size.height * scale) / 2) * 2);
     }
@@ -211,7 +212,7 @@ app.get("/api/render", async (req, res) => {
       ...(audioFile ? ["-i", audioFile] : []),
       "-vf", `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`,
       "-r", "30",
-      "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-threads", "2",
+      "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-threads", "2", "-x264-params", "rc-lookahead=0",
       ...(audioFile ? ["-c:a", "aac", "-b:a", "192k", "-shortest"] : []),
       "-movflags", "+faststart",
       outFile,
