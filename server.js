@@ -212,7 +212,7 @@ app.get("/api/render", async (req, res) => {
       ...(audioFile ? ["-i", audioFile] : []),
       "-vf", `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`,
       "-r", "30",
-      "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-threads", "2", "-x264-params", "rc-lookahead=0",
+      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-threads", "1", "-x264-params", "rc-lookahead=0",
       ...(audioFile ? ["-c:a", "aac", "-b:a", "192k", "-shortest"] : []),
       "-movflags", "+faststart",
       outFile,
