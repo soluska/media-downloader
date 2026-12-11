@@ -66,6 +66,17 @@ h1 { margin: 0; font-size: 30px; line-height: 1.05; letter-spacing: -0.5px; font
 .tab.active { background: var(--accent); color: #0E0E10; }
 
 .hidden { display: none !important; }
+
+/* Fokus keyboard harus kelihatan di semua kontrol (bukan cuma textarea). */
+.tab:focus-visible,
+.chip:focus-visible,
+.btn-primary:focus-visible,
+.btn-outline:focus-visible,
+.gallery-arrow:focus-visible,
+.gallery-dot:focus-visible,
+.modal-x:focus-visible,
+.res-row:focus-visible,
+.card[data-idx]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .lbl { display: block; font-weight: 700; font-size: 13px; margin: 0 0 6px; }
 
 textarea,

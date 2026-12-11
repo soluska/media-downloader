@@ -12,9 +12,9 @@
   <header>
     <div class="title-row">
       <h1>Media<br>Downloader</h1>
-      <span class="badge-sticker" aria-hidden="true">DOWNLOAD</span>
+      <span class="badge-sticker" aria-hidden="true">TANPA LOGIN</span>
     </div>
-    <p class="sub">Tempel link TikTok, YouTube, atau Instagram — ambil videonya, tanpa ribet.</p>
+    <p class="sub">Tempel link dari TikTok, Instagram, YouTube, Spotify, X, dan lainnya, lalu ambil filenya.</p>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Menu utama">
@@ -24,7 +24,7 @@
 
   <!-- TAB UNDUH -->
   <section id="pane-unduh" class="pane">
-    <label class="lbl" for="urls">Link media (satu link per baris — bisa banyak sekaligus)</label>
+    <label class="lbl" for="urls">Link media (satu link per baris, bisa banyak sekaligus)</label>
     <textarea id="urls" rows="4" placeholder="https://www.tiktok.com/@.../video/...&#10;https://www.youtube.com/watch?v=..."></textarea>
     <button id="btn-resolve" class="btn-primary">Ambil Link Download</button>
     <p class="hint" id="status-line" role="status"></p>
@@ -45,12 +45,13 @@
       <p class="lbl" style="margin:0">Hasil yang pernah di-resolve</p>
       <button id="btn-clear" class="btn-outline btn-small" type="button">Hapus Semua</button>
     </div>
-    <p class="hint">Riwayat tersimpan di browser ini saja — hanya kamu yang bisa melihatnya.</p>
+    <p class="hint">Riwayat tersimpan di browser ini saja. Hanya kamu yang bisa melihatnya.</p>
+    <p class="hint" id="hist-status" role="status"></p>
     <div id="history-list"></div>
   </section>
 
   <footer>
-    <p>Resolve memakai library scrapr. Kalau satu link gagal, coba lagi — situs sumber kadang berubah atau membatasi.</p>
+    <p>Kalau satu link gagal, coba lagi. Situs sumber kadang berubah atau membatasi aksesnya.</p>
   </footer>
 </div>
 

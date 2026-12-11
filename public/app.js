@@ -19,6 +19,7 @@ const btnResolve = $("#btn-resolve");
 const statusLine = $("#status-line");
 const resultsEl = $("#results");
 const histSearch = $("#hist-search");
+const histStatus = $("#hist-status");
 const historyList = $("#history-list");
 const btnClear = $("#btn-clear");
 
@@ -41,6 +42,7 @@ const modalOpentab = $("#modal-opentab");
 const modalOpentabLink = $("#modal-opentab-link");
 
 let lastResults = []; // hasil resolve terakhir (klik kartu -> popup)
+let lastFocused = null; // elemen yang fokus sebelum modal dibuka, dikembalikan saat modal ditutup
 let resolving = false;
 let histQuery = "";
 let histFilter = "Semua";
@@ -178,7 +180,7 @@ function showVideoFallback() {
     (thumb
       ? `<img src="${esc(thumb)}" alt="" onerror="this.style.display='none'">`
       : `<div class="thumb-ph">Preview tidak tersedia</div>`) +
-    `<p class="note">Preview tidak bisa diputar di sini — pakai tombol download di bawah atau buka video di tab baru.</p>`;
+    `<p class="note">Preview tidak bisa diputar di sini. Pakai tombol download di bawah atau buka video di tab baru.</p>`;
 }
 
 // Galeri gambar: satu slide per gambar, geser kanan-kiri (swipe di HP,
@@ -379,13 +381,15 @@ function openModal(r) {
       modalNote.classList.remove("hidden");
     }
   } else {
-    modalError.textContent = r.error || "Gagal — tidak diketahui.";
+    modalError.textContent = r.error || "Gagal. Penyebabnya tidak diketahui.";
     modalError.classList.remove("hidden");
   }
 
   modalBackdrop.classList.remove("hidden");
   document.body.style.overflow = "hidden";
   modalOpen = true;
+  lastFocused = document.activeElement;
+  $("#modal-close").focus();
 }
 
 function closeModal() {
@@ -394,6 +398,8 @@ function closeModal() {
   modalBackdrop.classList.add("hidden");
   document.body.style.overflow = "";
   modalOpen = false;
+  if (lastFocused && lastFocused.focus) lastFocused.focus();
+  lastFocused = null;
 }
 
 modalVideo.addEventListener("error", () => {
@@ -420,7 +426,7 @@ function resultCard(r, state, idx) {
   let statusHtml = "";
   if (state === "wait") statusHtml = `<p class="status wait">Memproses…</p>`;
   if (state === "ok")
-    statusHtml = `<p class="status ok">Selesai — ${
+    statusHtml = `<p class="status ok">Selesai: ${
       r.downloads && r.downloads.length
         ? r.downloads.length + " link download"
         : "tidak ada file langsung"
@@ -479,7 +485,7 @@ async function doResolve() {
     statusLine.textContent =
       `Selesai: ${done} berhasil` +
       (failed ? `, ${failed} gagal` : "") +
-      ". Hasil yang berhasil sudah tersimpan di Riwayat perangkat ini.";
+      ". Yang berhasil sudah tersimpan di Riwayat.";
     addToLocalHistory(lastResults);
     resultsEl.innerHTML = lastResults.map((r, i) => resultCard(r, r.ok ? "ok" : "fail", i)).join("");
     const firstOk = lastResults.find((r) => r.ok);
@@ -727,7 +733,7 @@ historyList.addEventListener("click", async (ev) => {
     } catch (e) {
       btn.disabled = false;
       btn.textContent = original;
-      alert("Gagal resolve ulang: " + (e.message || "tidak diketahui"));
+      histStatus.textContent = "Gagal resolve ulang: " + (e.message || "tidak diketahui");
     }
   }
 });
